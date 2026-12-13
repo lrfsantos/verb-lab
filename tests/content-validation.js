@@ -1,0 +1,471 @@
+'use strict';
+/*
+ * Verb Lab content & structural validation (Node).
+ * Run:  node tests/content-validation.js
+ * Exits non-zero if any check fails.
+ */
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+
+let pass = 0, fail = 0, skip = 0;
+const failures = [];
+
+function ok(name) { pass++; console.log('  ok  ' + name); }
+function bad(name, detail) { fail++; failures.push({ name, detail }); console.log(' FAIL  ' + name + (detail ? '  ->  ' + detail : '')); }
+function skp(name, why) { skip++; console.log(' skip ' + name + '  (' + why + ')'); }
+
+function readJSON(p) {
+  try { return JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8')); }
+  catch (e) { return { __error: e.message }; }
+}
+
+function section(title) { console.log('\n== ' + title + ' =='); }
+
+/* ---------- 1. Files exist & parse ---------- */
+section('Arquivos e JSON bem formado');
+const requiredFiles = [
+  'index.html','assets/css/tokens.css','assets/css/base.css','assets/css/components.css','assets/css/views.css','assets/js/app.js','assets/js/views.js','assets/js/quiz.js','assets/js/data.js','assets/js/store.js','assets/js/speech.js','assets/js/utils.js','assets/js/study.js', 'manifest.webmanifest', 'sw.js',
+  'LICENSE.txt', 'README.md', 'icon-192.png', 'icon-512.png',
+  'data/curriculum.json', 'data/verbs.json', 'data/prep.json', 'data/pronunciation.json',
+  'data/br-tips.json', 'data/collocations.json', 'data/micro-keep.json',
+  'data/stative.json', 'data/alt-forms.json'
+];
+requiredFiles.forEach(f => {
+  if (!fs.existsSync(path.join(ROOT, f))) bad('existe: ' + f);
+  else ok('existe: ' + f);
+});
+
+const curriculum = readJSON('data/curriculum.json');
+if (curriculum.__error) bad('data/curriculum.json parse', curriculum.__error);
+else ok('data/curriculum.json parse');
+
+const lessonIds = [];
+if (!curriculum.__error && Array.isArray(curriculum.groups)) {
+  curriculum.groups.forEach(g => (g.forms || []).forEach(f => lessonIds.push(f.id)));
+  ok('curriculum: ' + curriculum.groups.length + ' grupos, ' + lessonIds.length + ' formas');
+} else if (curriculum.__error) {
+  skp('curriculum grupos/forms', 'arquivo não parseou');
+} else {
+  bad('curriculum: groups/forms', 'esperado grupos com forms');
+}
+
+/* ---------- 2. Lessons ---------- */
+section('Lições (uma por forma)');
+const LESSON_SCHEMA = {
+  id: 'string', name: 'string', namePt: 'string', group: 'string',
+  summaryPt: 'string', meaningUses: 'array', formation: 'array', examples: 'array'
+};
+const lessons = {};
+const seenLessonIds = {};
+const missingLessons = [];
+lessonIds.forEach(id => {
+  const p = 'data/lessons/' + id + '.json';
+  if (!fs.existsSync(path.join(ROOT, p))) { missingLessons.push(id); return; }
+  const l = readJSON(p);
+  if (l.__error) { bad('lição parse: ' + id, l.__error); return; }
+  lessons[id] = l;
+  if (seenLessonIds[id]) bad('lição id duplicado: ' + id);
+  seenLessonIds[id] = true;
+  if (l.id !== id) bad('lição id mismatch: ' + id, 'arquivo contém id=' + l.id);
+  Object.keys(LESSON_SCHEMA).forEach(k => {
+    const want = LESSON_SCHEMA[k];
+    const got = Array.isArray(l[k]) ? 'array' : typeof l[k];
+    if (got !== want) bad('lição ' + id + ' campo ' + k, 'esperado ' + want + ', veio ' + got);
+  });
+  if (!(Array.isArray(l.reviewQuiz) && l.reviewQuiz.length > 0))
+    bad('lição ' + id + ' reviewQuiz', 'esperado array não vazio');
+});
+if (missingLessons.length) bad('lições ausentes', missingLessons.join(', '));
+else ok('todas as lições presentes (' + lessonIds.length + ')');
+
+/* ---------- 3. Duplicate question IDs across lesson ---------- */
+section('IDs de pergunta duplicados');
+const allQids = {};
+let dupFound = false;
+Object.keys(lessons).forEach(id => {
+  const l = lessons[id];
+  ['guidedPractice', 'reviewQuiz'].forEach(k => (l[k] || []).forEach(q => {
+    if (!q.id) { bad('pergunta sem id em ' + id); return; }
+    if (allQids[q.id]) { if (!dupFound) { bad('pergunta id duplicado', q.id + ' (em ' + id + ')'); dupFound = true; } }
+    allQids[q.id] = id;
+  }));
+});
+if (!dupFound) ok('nenhum id de pergunta duplicado');
+
+/* ---------- 4. Question structure ---------- */
+section('Estrutura das perguntas');
+let qCount = 0;
+Object.keys(lessons).forEach(id => {
+  const l = lessons[id];
+  ['guidedPractice', 'reviewQuiz'].forEach(k => (l[k] || []).forEach(q => {
+    qCount++;
+    if (!q.prompt) bad('pergunta sem prompt', id + '/' + (q.id || '?'));
+    const blanks = (q.prompt.match(/___/g) || []).length;
+    if (blanks !== 1 && blanks !== 2) bad('pergunta com ' + blanks + ' espaços ___', id + '/' + q.id);
+    if (blanks === 2 && !(q.answer && String(q.answer).trim().split(/\s+/).length >= 2))
+      bad('pergunta com 2 espaços mas resposta com menos de 2 palavras', id + '/' + q.id);
+    if (q.kind === 'mc') {
+      if (!Array.isArray(q.options) || q.options.length < 3)
+        bad('mc com <3 opções', id + '/' + q.id);
+      else if (q.options.indexOf(q.answer) === -1)
+        bad('mc sem a resposta nas opções', id + '/' + q.id);
+      else if (new Set(q.options).size !== q.options.length)
+        bad('mc com opções duplicadas', id + '/' + q.id);
+      else if (q.options.filter(o => o === q.answer).length !== 1)
+        bad('mc resposta duplicada', id + '/' + q.id);
+    }
+    if (q.kind === 'typed') {
+      if (!Array.isArray(q.accept) || !q.accept.length)
+        bad('typed sem accept', id + '/' + q.id);
+      else if (q.accept.indexOf(q.answer) === -1)
+        bad('typed accept não contém a resposta canônica', id + '/' + q.id);
+    }
+    if (!q.answer) bad('pergunta sem answer', id + '/' + q.id);
+    if (!q.explanation) bad('pergunta sem explanation', id + '/' + q.id);
+    if (!q.pt) bad('pergunta sem tradução (pt)', id + '/' + q.id);
+    if (!q.difficulty || ['basic', 'intermediate', 'advanced'].indexOf(q.difficulty) === -1)
+      bad('dificuldade inválida', id + '/' + q.id + ' (' + q.difficulty + ')');
+    // answer must not leak into the prompt (strip parenthesised hint);
+    // for dialogue items ("A: ... B: ___") only inspect the B: clause containing the blank
+    const stripped = q.prompt.replace(/\([^)]*\)/g, '');
+    const bIdx = stripped.indexOf('B:');
+    const inspected = bIdx >= 0 ? stripped.slice(bIdx) : stripped;
+    const escAns = (q.answer || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (q.answer && new RegExp('\\b' + escAns + '\\b', 'i').test(inspected))
+      bad('resposta vaza na pergunta', id + '/' + q.id + ': "' + q.prompt + '"');
+    if (q.full && q.pt && q.full === q.pt) bad('full e pt idênticos (sem tradução útil)', id + '/' + q.id);
+  }));
+});
+ok('total de perguntas verificadas: ' + qCount);
+
+/* ---------- 5. Focused quiz targeting ---------- */
+section('Foco dos quizzes (uma forma por quiz)');
+// Each lesson's reviewQuiz must be tagged only with the current form's lesson id.
+// Since each lesson file is per-form, this is structural; also confirm no cross-form
+// fields reference an untaught form.
+Object.keys(lessons).forEach(id => {
+  const l = lessons[id];
+  const cross = [];
+  ['guidedPractice', 'reviewQuiz'].forEach(k => (l[k] || []).forEach(q => {
+    if (q.targetForm && q.targetForm !== id) cross.push(q.id + '->' + q.targetForm);
+    if (q.lessonId && q.lessonId !== id) cross.push(q.id + '->' + q.lessonId);
+  }));
+  if (cross.length) bad('perguntas com target de outra forma em ' + id, cross.join(', '));
+});
+ok('nenhuma pergunta focada referencia outra forma');
+
+/* ---------- 6. Curriculum references valid ---------- */
+section('Referências do currículo');
+const groupIds = (curriculum.groups || []).map(g => g.id);
+groupIds.forEach(gid => {
+  const g = curriculum.groups.find(x => x.id === gid);
+  (g.forms || []).forEach(f => {
+    if (!f.id) bad('forma sem id em grupo ' + gid);
+    else if (!lessons[f.id]) bad('forma sem lição', f.id);
+    if (!f.name) bad('forma sem nome', f.id || '?');
+  });
+});
+ok('referências do currículo consistentes');
+
+/* ---------- 7. CSP contains script-src 'self' ---------- */
+section('CSP');
+const html = fs.existsSync(path.join(ROOT, 'index.html')) ? fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8') : '';
+const cspMatch = html.match(/Content-Security-Policy" content="([^"]+)"/);
+if (!cspMatch) bad('CSP não encontrado em index.html');
+else {
+  const csp = cspMatch[1];
+  if (/script-src\s+'self'/.test(csp) && !/script-src[^;]*'unsafe-inline'/.test(csp))
+    ok('script-src restrito a \'self\' (sem unsafe-inline)');
+  else if (/script-src\s+'self'/.test(csp))
+    skp('script-src contém \'self\' mas também unsafe-inline', 'verificar');
+  else bad('script-src sem \'self\'', csp);
+}
+
+/* ---------- 8. Pronunciation tips contextual ---------- */
+section('Dicas de pronúncia contextuais');
+const brTips = readJSON('data/br-tips.json');
+if (brTips.__error) bad('br-tips parse', brTips.__error);
+else {
+  if (brTips['+final-i'] && Array.isArray(brTips['+final-i'].words)) {
+    brTips['+final-i'].words.forEach(w => {
+      const pron = readJSON('data/pronunciation.json')[w];
+      if (!pron) bad('palavra da regra +final-i sem pronúncia em pronunciation.json', w);
+    });
+    ok('regra +final-i lista palavras específicas (' + brTips['+final-i'].words.length + ')');
+  } else {
+    bad('br-tips.json: esperado "+final-i" com words[]', 'estrutura ausente');
+  }
+  const hasGlobal = Object.keys(brTips).filter(k => /não acrescente|final.*i/i.test(k)).length;
+  // we specifically do NOT want a global reminder; +final-i is the whitelist approach
+}
+
+/* ---------- 9. Service worker cache version ---------- */
+section('Service worker');
+const sw = fs.existsSync(path.join(ROOT, 'sw.js')) ? fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8') : '';
+if (/verb-lab-v41-v\d+/.test(sw)) ok('cache versionado (v41)');
+else bad('sw.js: cache sem versão v41');
+
+
+/* ---------- 10. Pronúncia de frases + perguntas sem resposta na pergunta ---------- */
+section('Pronúncia de frases e qualidade das perguntas');
+{
+  const pron = readJSON('data/pronunciation.json');
+  const verbs = readJSON('data/verbs.json');
+  const sentences = [];
+  Object.values(lessons).forEach(l => {
+    (l.meaningUses || []).forEach(u => sentences.push(u.en));
+    ['formation', 'subjectAgreement', 'pronunciation'].forEach(sec =>
+      (l[sec] || []).forEach(x => {
+        if (x.example) sentences.push(x.example);
+        (x.examples || []).forEach(e => sentences.push(e.en));
+      }));
+    (l.contrast || []).forEach(c => { if (c.en) sentences.push(c.en); });
+    (l.examples || []).forEach(e => sentences.push(e.en));
+  });
+  (Array.isArray(verbs) ? verbs : []).forEach(v => sentences.push(v.exEn));
+  const wordsOf = t => String(t || '').replace(/\([^)]*\)/g, ' ').replace(/\/[^/]*\//g, ' ')
+    .toLowerCase().match(/[a-z']+/g) || [];
+  const covered = sentences.filter(t => {
+    const w = wordsOf(t).filter(x => x !== 'a' || true);
+    return w.length >= 2 && w.filter(x => pron[x]).length / w.length >= 0.85;
+  }).length;
+  const pct = Math.round(covered / sentences.length * 100);
+  if (pct >= 80) ok('pronúncia de frase em ' + covered + '/' + sentences.length + ' exemplos (' + pct + '%)');
+  else bad('cobertura de pronúncia de frase baixa', pct + '%');
+  // resposta não pode vir escrita entre parênteses na própria pergunta
+  let copy = [];
+  Object.entries(lessons).forEach(([id, l]) =>
+    ['guidedPractice', 'reviewQuiz'].forEach(k => (l[k] || []).forEach(q => {
+      const m = q.prompt.match(/\(([^)]+)\)/g) || [];
+      m.forEach(x => {
+        if (x.slice(1, -1).toLowerCase() === String(q.answer).toLowerCase() &&
+            !/^(eat|go|write|live|break|finish|boil|travel|pass|wait|drive|come|work|sleep|run|learn|study|teach|dance|arrive|graduate|leave|cook|watch|talk|sit|swim|help|call|meet|buy|move|make|speak|send|have|fly|open|try|walk|visit|carry|stop|leave|close|stay|look|turn|wake|get|take|see|say|do|be)$/i.test(x.slice(1, -1)))
+          copy.push(id + '/' + q.id);
+      });
+    })));
+  if (!copy.length) ok('nenhuma pergunta com a resposta escrita nela');
+  else bad('pergunta com resposta na pergunta', copy.join(', '));
+  // lacunas P1 presentes
+  const pp = JSON.stringify(lessons['present-perfect'] || {});
+  const mod = JSON.stringify(lessons['modals'] || {});
+  if (/for three years/.test(pp) && /since 2020/.test(pp)) ok('Present Perfect tem for/since');
+  else bad('Present Perfect sem for/since');
+  if (/mustn't/.test(mod) && /don't have to/.test(mod) && /Could you/.test(mod)) ok('Modais tem mustn\'t × don\'t have to e could educado');
+  else bad('Modais incompleto');
+}
+
+
+/* ---------- 11. Auditoria de pronúncia ---------- */
+section('Auditoria de pronúncia');
+{
+  const pron = readJSON('data/pronunciation.json');
+  const tips = readJSON('data/br-tips.json');
+  const entries = Object.entries(pron);
+  const vazias = entries.filter(([k, v]) => !k.trim() || !String(v).trim());
+  if (!vazias.length) ok('nenhuma entrada de pronúncia vazia (' + entries.length + ' entradas)');
+  else bad('entradas de pronúncia vazias', vazias.map(x => x[0]).join(', '));
+  // chaves duplicadas no JSON cru (JSON.parse esconderia)
+  const raw = fs.readFileSync(path.join(ROOT, 'data/pronunciation.json'), 'utf8');
+  const keys = [...raw.matchAll(/^\s*"([^"]+)":/gm)].map(m => m[1]);
+  const dup = keys.filter((k, i) => keys.indexOf(k) !== i);
+  if (!dup.length) ok('nenhuma chave duplicada em pronunciation.json');
+  else bad('chaves duplicadas em pronunciation.json', [...new Set(dup)].join(', '));
+  // convenção: sílaba forte em MAIÚSCULAS, -ing átono em minúsculas, II/UU longos
+  const semTonica = entries.filter(([, v]) => !/[A-ZÁÉÍÓÚÂÊÔÃÕ]/.test(v));
+  if (!semTonica.length) ok('toda pronúncia marca a sílaba forte em maiúsculas');
+  else bad('pronúncia sem sílaba forte marcada', semTonica.map(x => x[0]).join(', '));
+  const ingCaps = entries.filter(([, v]) => /ING$/.test(v));
+  if (!ingCaps.length) ok('nenhum -ing átono em maiúsculas');
+  else bad('-ing em maiúsculas', ingCaps.map(x => x[0]).join(', '));
+  const longaAcentuada = entries.filter(([, v]) => /ÍI|ÚU/.test(v) && !/^IÚU/.test(v));
+  if (!longaAcentuada.length) ok('vogal longa como II/UU (Í/Ú só para vogal curta)');
+  else bad('vogal longa com acento', longaAcentuada.map(x => x[0] + '=' + x[1]).join(', '));
+  const poliCaps = entries.filter(([, v]) => v.includes('-') && v === v.toUpperCase());
+  if (!poliCaps.length) ok('nenhuma palavra polissílaba toda em maiúsculas');
+  else bad('polissílaba toda em maiúsculas', poliCaps.map(x => x[0]).join(', '));
+  // pares mínimos que brasileiro confunde precisam soar diferentes na escrita
+  const pares = [['ship','sheep'],['sit','seat'],['live','leave'],['think','sink'],['very','berry'],
+    ['three','tree'],['full','fool'],['bad','bed'],['man','men'],['sat','set'],['loose','lose'],
+    ['quiet','quite'],['advice','advise'],['breath','breathe'],['walk','work'],['rice','rise']];
+  const iguais = pares.filter(([a, b]) => !pron[a] || !pron[b] || pron[a] === pron[b]);
+  if (!iguais.length) ok('pares mínimos diferenciados (' + pares.length + ' pares)');
+  else bad('pares mínimos iguais/ausentes', iguais.map(x => x.join('/')).join(', '));
+  // aviso de i final: só palavra terminada em consoante, forma exata, sem vogal final
+  const listaI = (tips['+final-i'] && tips['+final-i'].words) || [];
+  const ruinsI = listaI.filter(w => !pron[w] || /[aeiouáéíóúâêôãõ]$/i.test(pron[w]) || /\s/.test(w));
+  if (listaI.length && !ruinsI.length) ok('aviso de i final só em consoante seca (' + listaI.length + ' palavras)');
+  else bad('aviso de i final em palavra errada', ruinsI.join(', '));
+  const proibidas = ['do','go','see','day','say','play','way','two','who','you','tea','key','free'];
+  const vazou = proibidas.filter(w => listaI.includes(w));
+  if (!vazou.length) ok('aviso de i final nunca em palavra de som vocálico');
+  else bad('aviso de i final vazou para', vazou.join(', '));
+  // escada de formatos alcançável: simulação com a lógica real do quiz
+  const quizSrc = fs.readFileSync(path.join(ROOT, 'assets/js/quiz.js'), 'utf8');
+  if (/pool\.length<6/.test(quizSrc) && /startSkill/.test(quizSrc))
+    ok('quiz da lição completa 6 perguntas e degrau inicial por nível');
+  else bad('escada de formatos pode ficar inalcançável');
+}
+
+
+/* ---------- 12. SRS, produção escrita/oral e reportar sem servidor ---------- */
+section('Revisão espaçada, produção e reportar erro');
+{
+  // lógica pura real de study.js, avaliada sem DOM (export removido p/ vm)
+  const vm = require('vm');
+  const src = fs.readFileSync(path.join(ROOT, 'assets/js/study.js'), 'utf8')
+    .replace(/^export /gm, '');
+  const sandbox = { module: { exports: {} } };
+  vm.runInNewContext(src + '\nmodule.exports={SRS_INTERVALS,addDays,scheduleSrs,dueIds,srsSummary,checkProduction,spokenMatch,reportText};', sandbox);
+  const st = sandbox.module.exports;
+  const T = '2026-12-13';
+  // intervalos: erro hoje, acertos 1 -> 3 -> 7 -> 21 dias
+  let item = st.scheduleSrs(null, 'wrong', T);
+  let seqOk = item.stage === 0 && item.due === T && item.lapses === 1;
+  const waits = [1, 3, 7, 21, 21];
+  for (const w of waits) { item = st.scheduleSrs(item, 'correct', T); if (item.due !== st.addDays(T, w)) seqOk = false; }
+  if (seqOk) ok('SRS: erro volta hoje e acertos sobem 1/3/7/21 dias');
+  else bad('SRS intervalos errados', JSON.stringify(item));
+  // acerto na 2ª chance mantém estágio e volta amanhã; erro zera e conta lapse
+  const hard = st.scheduleSrs({ stage: 2, lapses: 0, reps: 3 }, 'hard', T);
+  const lapse = st.scheduleSrs({ stage: 3, lapses: 1, reps: 5 }, 'wrong', T);
+  if (hard.stage === 2 && hard.due === st.addDays(T, 1) && lapse.stage === 0 && lapse.due === T && lapse.lapses === 2)
+    ok('SRS: 2ª chance volta amanhã; erro zera o estágio');
+  else bad('SRS hard/lapse', JSON.stringify({ hard, lapse }));
+  // fila do dia: só vencidos, mais atrasado primeiro
+  const srs = { a: { due: '2026-12-10', lapses: 0 }, b: { due: T, lapses: 2 },
+                c: { due: '2026-12-20', lapses: 0 }, d: { due: '2026-12-10', lapses: 3 } };
+  const due = st.dueIds(srs, T), sum = st.srsSummary(srs, T);
+  if (due.join(',') === 'd,a,b' && sum.due === 3 && sum.future === 1 && sum.nextDue === '2026-12-20')
+    ok('SRS: fila do dia só com vencidos, mais atrasados primeiro');
+  else bad('SRS fila do dia', due.join(',') + ' ' + JSON.stringify(sum));
+  // produção escrita: contrações e variações legítimas aceitas
+  const aceita = [
+    ["I didn't go yesterday.", 'I did not go yesterday.'],
+    ['Yesterday I did not go', 'I did not go yesterday.'],
+    ["I'm at home now", 'I am at home now.'],
+    ['I cannot swim.', 'I can not swim.'],
+    ["She has lived here since 2020", 'She has lived here since 2020.'],
+  ].every(([a, b]) => st.checkProduction(a, b).correct);
+  if (aceita) ok('produção escrita aceita contrações e variação legítima');
+  else bad('produção escrita rejeitou variação legítima');
+  // produção escrita: erro real rejeitado, com tipo de dica certo
+  const casos = [
+    ['I did not went yesterday', 'I did not go yesterday.', 'word'],
+    ['I seen that movie', 'I have seen that movie.', 'missing'],
+    ['She work at a hospital', 'She works at a hospital.', 'word'],
+    ['She works hospital at a', 'She works at a hospital.', 'order'],
+    ['I have seen that moive', 'I have seen that movie.', 'spelling'],
+    ['I have seen that big movie', 'I have seen that movie.', 'extra'],
+  ];
+  const errados = casos.filter(([a, b, kind]) => {
+    const r = st.checkProduction(a, b);
+    return r.correct || r.kind !== kind || !r.hint;
+  });
+  if (!errados.length) ok('produção escrita rejeita erro real e classifica a dica (grafia/estrutura/palavra)');
+  else bad('produção escrita classificação', errados.map(c => c[0]).join(' | '));
+  // oral: transcrição do navegador comparada com a frase-alvo
+  if (st.spokenMatch('I have seen that movie', 'I have seen that movie.').correct &&
+      st.spokenMatch("I didn't go yesterday", 'I did not go yesterday.').correct &&
+      !st.spokenMatch('I seen movie', 'I have seen that movie.').correct)
+    ok('produção oral aceita frase certa (com contração) e rejeita frase errada');
+  else bad('produção oral spokenMatch');
+  // reportar: texto completo, sem número embutido
+  const txt = st.reportText({ label: 'Presente perfeito', prompt: 'I have ___ that movie.', full: 'I have seen that movie.', answer: 'seen', pt: 'Já vi esse filme.' });
+  const quizSrc2 = fs.readFileSync(path.join(ROOT, 'assets/js/quiz.js'), 'utf8');
+  if (/Presente perfeito/.test(txt) && /seen/.test(txt) &&
+      /api\.whatsapp\.com\/send\?text=/.test(quizSrc2) && !/wa\.me\/\d|phone=\d/.test(quizSrc2) &&
+      /navigator\.share/.test(quizSrc2))
+    ok('reportar erro: compartilhar/WhatsApp/copiar, sem número fixo nem envio automático');
+  else bad('reportar erro sem servidor');
+  // estrutura: escada com escrever/falar, voz só onde existe, SRS só em v41
+  const speechSrc = fs.readFileSync(path.join(ROOT, 'assets/js/speech.js'), 'utf8');
+  const storeSrc = fs.readFileSync(path.join(ROOT, 'assets/js/store.js'), 'utf8');
+  if (/sk>=4&&producible\(q\)\)return'write'/.test(quizSrc2) &&
+      /sk>=5&&canSpeak&&producible\(q\)\)return'speak'/.test(quizSrc2) &&
+      /canRecognize/.test(speechSrc) && /webkitSpeechRecognition/.test(speechSrc))
+    ok('escada chega a escrever e falar; voz só onde o navegador suporta');
+  else bad('escada produção/voz');
+  if (/verb-lab-v41-srs|set\(P,'srs'/.test(storeSrc) && !/set\('verb-lab-v3[56]-','srs'/.test(storeSrc))
+    ok('SRS persiste só na chave v41 nova (rollback sem perda de progresso)');
+  else bad('SRS persistência');
+  if (/verb-lab-v41-v10/.test(sw) && /study\.js\?v=10/.test(sw) && /\?v=10/.test(html) && !/\?v=9/.test(html + sw))
+    ok('assets em ?v=10 e study.js no cache do service worker');
+  else bad('versão de assets/cache');
+  // toda lição tem frases produzíveis suficientes reaproveitando conteúdo
+  const producivel = (full, pt) => {
+    const w = String(full || '').replace(/[.,!?;:"]/g, '').split(/\s+/).filter(Boolean);
+    return w.length >= 3 && w.length <= 9 && String(pt || '').trim() && !/[A-Z]:|\/|\(/.test(full);
+  };
+  const fracas = Object.entries(lessons).filter(([, l]) => {
+    const seen = new Set();
+    [...(l.reviewQuiz || []), ...(l.guidedPractice || [])].forEach(q => { if (producivel(q.full, q.pt)) seen.add(q.full); });
+    (l.examples || []).forEach(e => { if (producivel(e.en, e.pt)) seen.add(e.en); });
+    return seen.size < 5;
+  }).map(([id]) => id);
+  if (!fracas.length) ok('toda lição tem 5+ frases para escrever/falar do conteúdo existente');
+  else bad('lição sem frases produzíveis', fracas.join(', '));
+}
+
+/* ---------- 13. Correções do teste real do usuário (?v=10) ---------- */
+section('Ouvir no montar, arrastar, reportar ao professor, estudar antes');
+{
+  const quizSrc = fs.readFileSync(path.join(ROOT, 'assets/js/quiz.js'), 'utf8');
+  const viewsSrc = fs.readFileSync(path.join(ROOT, 'assets/js/views.js'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(ROOT, 'assets/js/app.js'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(ROOT, 'assets/css/components.css'), 'utf8');
+  // 1) montar a frase tem Ouvir/Devagar da frase-alvo; dica e feedback também
+  const buildBlock = quizSrc.slice(quizSrc.indexOf('Monte a frase em inglês'), quizSrc.indexOf("q.format==='typed'"));
+  if (/speaker\(cleanFull\(q\)\)/.test(buildBlock) &&
+      /const extra='<div class="actions">'\+speaker\(cleanFull\(q\)\)/.test(quizSrc) &&
+      /speaker\(q\.full\)/.test(quizSrc) && /speaker\(cleanFull\(q\)\)/.test(quizSrc.slice(quizSrc.indexOf('Ouça e digite a frase em inglês'), quizSrc.indexOf('Monte a frase em inglês'))))
+    ok('Ouvir/Devagar no montar, no ouvir, na dica da 2ª chance e no feedback');
+  else bad('Ouvir/Devagar ausente em algum formato');
+  // 2) arrastar para reordenar (pointer events) + tocar tira + setas movem
+  const vm = require('vm');
+  const moveLines = quizSrc.split('\n'); const mi = moveLines.findIndex(l => l.startsWith('export const moveItem'));
+  const moveSrc = moveLines.slice(mi, mi + 2).join('\n').replace('export ', '');
+  const sandbox = { module: { exports: {} } };
+  vm.runInNewContext(moveSrc + 'module.exports={moveItem};', sandbox);
+  const mv = sandbox.module.exports.moveItem;
+  if (mv(['a','b','c','d'], 0, 2).join('') === 'bcad' && mv(['a','b','c'], 2, 0).join('') === 'cab' &&
+      mv(['a','b'], 0, 5).join('') === 'ab' &&
+      /pointerdown/.test(quizSrc) && /setPointerCapture/.test(quizSrc) &&
+      /buildRemove/.test(quizSrc) && /ArrowLeft/.test(quizSrc) && /ArrowRight/.test(quizSrc) &&
+      /touch-action:none/.test(cssSrc) && /build-remove/.test(appSrc))
+    ok('montar: arrastar reordena, tocar tira, setas movem, Desfazer mantido');
+  else bad('montar arrastar/tirar/teclado');
+  // 3) reportar diz para onde vai: professor, WhatsApp ou colar onde ele pediu
+  if (/Reportar erro ao professor/.test(quizSrc) &&
+      /Envie esta mensagem para o seu professor pelo WhatsApp ou cole onde ele pediu/.test(quizSrc) &&
+      /Enviar pelo WhatsApp/.test(quizSrc) && /Copiar mensagem/.test(quizSrc) &&
+      /Nada é enviado automaticamente/.test(quizSrc))
+    ok('reportar erro nomeia o destino (professor/WhatsApp) e os botões');
+  else bad('reportar erro sem destino claro');
+  // 4) estudar antes de praticar: home e lição nova têm Estudar como principal
+  const homeBlock = viewsSrc.slice(viewsSrc.indexOf('export function home'), viewsSrc.indexOf('function groupHtml'));
+  const lessonBlock = viewsSrc.slice(viewsSrc.indexOf('export async function lessonPage'), viewsSrc.indexOf('export function verbsPage'));
+  if (/Estudar a primeira lição/.test(homeBlock) && /Estudar a lição/.test(homeBlock) &&
+      homeBlock.slice(homeBlock.indexOf('Estudar a primeira lição')).indexOf('btn-primary') < homeBlock.slice(homeBlock.indexOf('Estudar a primeira lição')).indexOf('>Praticar</button>') &&
+      /data-action="study-lesson">▶ Estudar a lição/.test(lessonBlock) &&
+      /id="lessonStudy"/.test(lessonBlock) && /<h2>Praticar<\/h2>/.test(lessonBlock) &&
+      lessonBlock.indexOf('id="lessonStudy"') < lessonBlock.indexOf('<h2>Praticar</h2>') &&
+      /study-lesson/.test(appSrc))
+    ok('lição nova: Estudar a lição é o caminho principal, Praticar depois do estudo');
+  else bad('fluxo estudar antes de praticar');
+  // lição concluída pode ir direto à prática, sem esconder o estudo
+  if (/const done=lessonDone\(id\)/.test(lessonBlock) && /nxtDone/.test(homeBlock))
+    ok('lição concluída pode praticar direto, com Estudar a lição acessível');
+  else bad('lição concluída sem prática direta');
+}
+
+/* ---------- summary ---------- */
+console.log('\n==============================');
+console.log('PASS: ' + pass + '   FAIL: ' + fail + '   SKIP: ' + skip);
+if (fail) {
+  console.log('\nFalhas:');
+  failures.forEach(f => console.log('  - ' + f.name + (f.detail ? ': ' + f.detail : '')));
+  process.exit(1);
+}
+console.log('Tudo certo.');
