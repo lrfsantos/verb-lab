@@ -411,3 +411,210 @@ elogiado) sem regressão.
   cobrem quem não consegue arrastar.
 - Ouvir a frase-alvo no montar facilita a ordem (é ajuda de escuta pedida
   pelo usuário); quem quiser desafio pode simplesmente não tocar.
+
+## Mapa de níveis / currículo (?v=11) — só ambiente de teste
+
+As 19 lições ganharam nível, ordem de estudo recomendada e pré-requisitos em
+`data/curriculum.json` (`levels` + `path`), sem renomear id nem tocar no
+progresso salvo. Pré-requisito é orientação, não trava: toda lição continua
+abrindo para quem quer pular.
+
+### Mapa (5/5/5/4)
+
+- **Nível 1 • Começando** — presente, passado e futuro para o dia a dia:
+  1. Presente simples · 2. Presente contínuo (antes: 1) ·
+  3. Passado simples (antes: 1) · 4. Futuro com going to (antes: 2) ·
+  5. Futuro com will (antes: 4)
+- **Nível 2 • Básico** — andamento no passado, experiências, modais:
+  6. Passado contínuo (antes: 3, 2) · 7. Presente perfeito (antes: 3) ·
+  8. Verbos modais (antes: 1, 3) · 9. Padrões com verbos (antes: 1, 2) ·
+  10. Phrasal verbs (antes: 1, 3)
+- **Nível 3 • Intermediário** — planos, duração até agora, hipóteses, passiva:
+  11. Presente com valor de futuro (antes: 1, 2, 4) ·
+  12. Presente perfeito contínuo (antes: 2, 7) ·
+  13. Passado perfeito (antes: 3, 7) ·
+  14. Condicionais (antes: 3, 5, 8, 13) ·
+  15. Voz passiva (antes: 1, 3, 7)
+- **Nível 4 • Avançado** — formas perfeitas e contínuas de prazo/duração:
+  16. Futuro contínuo (antes: 5, 2) · 17. Futuro perfeito (antes: 5, 7) ·
+  18. Passado perfeito contínuo (antes: 6, 13, 12) ·
+  19. Futuro perfeito contínuo (antes: 16, 17, 12)
+
+### Onde aparece
+
+- **Lista de lições:** agrupada por nível (cabeçalho "Nível N • nome",
+  descrição funcional, selo e barra "X de Y concluídas"), lições na ordem
+  1–19 com nome em português primeiro, inglês embaixo e "Antes desta: …"
+  quando falta pré-requisito. Busca continua funcionando e também acha pelo
+  nome do nível.
+- **Home:** selo compacto "Nível N • nome" no cartão principal (com
+  "Comece aqui" para quem nunca usou) e "Neste nível: X de Y" na linha de
+  progresso existente — nenhum cartão novo. A próxima lição é a primeira não
+  concluída na ordem recomendada; nível atual é o nível dela (tudo concluído:
+  Nível 4).
+- **Página da lição:** selo "Nível N • nome • Lição K de 19" e linha
+  "Antes desta:" com links para os pré-requisitos (✓ nos já concluídos).
+- **Ajuda:** passo 1 explica a ordem Nível 1→4 sem travar a escolha livre.
+
+### Como uma trilha nova entra (vocabulário, escuta, leitura)
+
+Níveis são globais (`levels`); cada lição do `path` tem `track`, `level`,
+`order` e `prerequisites`. Para uma trilha nova: criar os JSONs das lições,
+adicionar os itens ao `path` com o novo `track` (ex.: `"vocabulary"`),
+registrar a trilha em `tracks` e ligar a navegação à trilha. Só trilha com
+lição aparece (`tracksWithLessons()` em `data.js`; `pathByLevel`/`levelProgress`
+em `study.js` já filtram por trilha) — nada de tela "em breve" vazia. A lógica
+pura do mapa mora em `assets/js/study.js` (testável em Node, sem DOM/rede).
+
+### Testes
+
+- `node tests/content-validation.js`: **PASS 77, FAIL 0** (9 validações novas:
+  4 níveis únicos, toda lição com nível/ordem únicos, pré-requisitos válidos
+  e anteriores, ordem 1–19, progresso por nível 5/5/5/4 + nível atual +
+  próxima lição com a lógica real de `study.js`, pulo sem trava, trilha
+  futura sem tela vazia, interface por nível, ids/progresso intactos;
+  assets ?v=11).
+- `node --check` em todos os JS + sw.js: OK. Home, lista e página de lição
+  renderizadas em Node para conferir os textos do mapa.
+
+### Limitações honestas
+
+- O nível é do currículo de verbos, não uma certificação (não é CEFR): diz
+  onde o aluno está neste programa, não o nível geral de inglês dele.
+- Quem já tinha progresso espalhado (ex.: concluiu lição avançada sem as
+  básicas) vê a próxima lição voltar à primeira não concluída — é a
+  orientação do mapa; nada é apagado nem travado.
+- O selo do topo (Começando/Construindo/Avançado) continua sendo o nível de
+  prática escolhido pelo aluno para a dificuldade das perguntas; o nível do
+  mapa é o da trilha de lições. São coisas diferentes com nomes parecidos —
+  se confundir em teste real, renomear um dos dois.
+
+## Redesign editorial (?v=12) — só ambiente de teste
+
+O usuário perguntou objetivamente se o programa tinha o "classic AI project
+look". Tinha: fundo azul-lavanda com gradiente, glassmorphism com blur,
+cards translúcidos para tudo, raio de 28px, sombras suaves grandes,
+pills/badges em excesso, emojis como ícones, azul genérico de SaaS e
+nenhuma identidade própria. A referência iOS tinha virado template de IA.
+Este redesign troca a pele e a hierarquia sem remover recurso nenhum.
+**Não publicado no live**; vai só para o vlabtest após revisão.
+
+### Conceito: caderno de laboratório editorial
+
+- **Paleta:** papel quente `#fbf8f1`, tinta quase-preta/azul-marinho
+  `#172033`, azul de tinta de caneta `#17365d` nos botões principais e
+  **vermelho de caneta de correção `#a62b1f`** como única cor de destaque —
+  é a cor da pronúncia, da marca, do foco e dos filetes de margem. Não é
+  azul SaaS, não é roxo, não tem gradiente azul-lavanda. Escuro vira papel
+  noturno `#12161d` com tinta creme e destaque âmbar/vermelho claro.
+  Contrastes calculados: tinta/papel 15,3:1; secundário 6,6:1;
+  vermelho/papel 6,6:1; branco/azul-tinta 12,2:1 (todos AA+).
+- **Tipografia (só sistema, offline, sem CDN):** serifada editorial
+  (Iowan/Palatino/Georgia) nos títulos, no inglês dos exemplos e nos
+  números de lição; sem-serifa do sistema no corpo e nos controles;
+  **mono do sistema na pronúncia e nos rótulos**, como anotação de
+  professor na margem. A pronúncia escrita deixou de ser nota de rodapé:
+  é o elemento visual principal, em vermelho, com margem de caderno.
+- **Estrutura em vez de card:** seções com filete forte no topo, listas
+  com divisórias (índice de livro), cabeçalhos de nível com filete duplo,
+  número da lição grande e vazado como abertura de capítulo, verbos como
+  verbetes de dicionário. Raio consistente de 6px/4px, sombra zero.
+- **Marca:** V de tinta sobre papel com o traço vermelho do acento da
+  sílaba forte (`icon.svg` e cabeçalho coerentes). Ícones próprios em SVG
+  inline `currentColor` (traço de caneta) em `assets/js/utils.js` e no
+  `index.html`; nenhum emoji/símbolo como ícone de interface.
+- **Papel pautado discreto** no fundo (linhas quase invisíveis), removido
+  em alto contraste/transparência reduzida.
+
+### O que foi removido do visual antigo
+
+Fundo azul-lavanda e gradientes decorativos; glassmorphism/`backdrop-filter`
+em topo, navegação e cards; cards translúcidos com sombra grande; raio de
+28px e botões/pills totalmente arredondados; badges/pills coloridos (viraram
+rótulos mono em caixa-alta com barra vermelha); emojis e símbolos
+(✎ 🎙 ▶ ⌂ ☰ ↻ ⚙) como ícones; azul SaaS `#0057d9` e foco roxo;
+topbar flutuante em cápsula e tabbar flutuante com blur (viraram cabeçalho
+com filete duplo e navegação sólida; no desktop, índice lateral editorial).
+
+### Tela a tela
+
+- **Home:** abertura de capítulo — número grande vazado da próxima lição,
+  título em serifada, nome em inglês em itálico editorial, meta e semana
+  como régua/anotações; atalhos como índice com divisórias. Continua enxuta,
+  estudar antes de praticar.
+- **Lição:** mesmo número de capítulo, seções de estudo como lista editorial
+  com divisórias (sem caixas), exemplos com margem vermelha, inglês grande
+  em serifada e pronúncia mono vermelha logo abaixo.
+- **Quiz:** folha de exercício sobre papel, pergunta em serifada grande,
+  opções como lista com divisórias, feedback com barra lateral de correção,
+  montar-frase com linha de base de caderno.
+- **Verbos:** verbetes de dicionário com divisórias; ficha com formas em
+  colunas com filete no topo e verbo grande em serifada.
+
+### Acessibilidade e testes
+
+Mantidos: contraste AA+, alvos grandes (botões 56px, navegação 64px),
+A−/A+, alto contraste, escuro/automático, transparência e movimento
+reduzidos, foco visível vermelho, responsivo celular/tablet/PC velho,
+home enxuta, estudar antes de praticar, mapa de níveis e todos os formatos
+de quiz. Assets em `?v=12`, cache `verb-lab-v41-v12`.
+`node tests/content-validation.js`: **PASS 83, FAIL 0** (6 validações novas
+travando o redesign: sem vidro/gradiente/sombra, paleta e fontes do sistema,
+pronúncia em destaque, ícones SVG sem emoji, marca, acessibilidade).
+`node --check` em todos os JS + sw.js: OK. Servidor local HTTP 200 em
+index, CSS/JS `?v=12`, `icon.svg`, manifest e sw.js.
+
+### Limitações honestas
+
+- Serifada e mono são stacks do sistema: o desenho exato muda por aparelho
+  (Georgia no Windows/Android, Palatino/Iowan no Apple). É o preço de zero
+  custo, offline e CSP fechada — e a hierarquia se mantém em todas.
+- O número vazado usa `-webkit-text-stroke`; onde não existe, cai para
+  vermelho suave sólido. É decorativo (`aria-hidden`).
+- Os PNGs de ícone (`icon-192/512.png`) continuam os antigos azuis: o
+  snapshot do GitHub não sobe binário. O `icon.svg` novo é o principal;
+  regenerar os PNGs a partir dele fica para quando houver rota de upload.
+- Não conferido em aparelho real nesta rodada (sem navegador local);
+  pauta do papel, número vazado e índice lateral precisam do olhar do
+  usuário no vlabtest antes de qualquer ida ao live.
+
+## Rodada corretiva P0 (?v=13, somente teste)
+
+### Batch 0 — exposição no live ?v=10
+
+O live compartilha o núcleo anterior ao mapa de níveis (?v=11) e ao redesign
+editorial (?v=12). Portanto já estão no ar para alunos: P0 1–13 e 15–20 da
+bateria (verbo do dia punindo certa, MC ambíguas, erros comuns falsos, dicas,
+produção escrita/oral, SRS órfão, rollback, corrupção parcial, conclusão sem
+desempenho, offline sem lições, SW apagando vizinho, autoteste/rodapé, barras
+CSP e pronúncia), além da parte do P0-14 modal/skip/foco e do P0-22
+versionamento manual. Só no teste estavam os efeitos específicos do mapa e
+redesign: três conceitos de “nível” com contadores do currículo, contraste
+auto-escuro 1,70:1 da paleta editorial e arquitetura de trilha do mapa.
+Nenhuma alteração foi feita no live nesta rodada.
+
+### Batches 1–4
+
+- Conteúdo: 77 MC + 6 digitadas desambiguadas; 11 “erros” rebaixados para
+  também-correto; hint específico em 343 perguntas + micro; acceptFull e
+  sinônimos; verbQuestions coerente em 115 verbos × 3 abas; produção aceita
+  variantes e oral recusa negação invertida.
+- Pronúncia: read passado/particípio RÉD; hard HÁRD ≠ heard HÂRD; 14
+  heterônimos; bugs de frase corrigidos; legenda curta da convenção.
+- Progresso: SRS canônico/prune sem órfãos, rollback com assinatura e merge,
+  saneamento de tipos, reset só `verb-lab-*`, conclusão ≥2/3 e prática por
+  estudo/produção/erro.
+- Economia/offline/confiança: XP anti-farm por item/sessão/dia, meta
+  ajustável, um nível visível, contadores de fonte única, sem flash 0 XP,
+  precache das 19 lições, SW com escopo e fallback não-HTML para JSON,
+  autoteste/rodapé removidos, barras `<progress>`/data-pct sem style inline.
+- Acessibilidade: trap/inert/foco devolvido, skip sem hash, aria-current
+  page, contraste auto-escuro, A+ escalando rem, anúncios sem duplicar.
+
+Assets e imports em `?v=13`, SW `VERSION='v13'` com cache por escopo.
+Suíte principal executa também as regressões nomeadas:
+content/pronunciation 136, progress/economy 22, offline/a11y 27 e
+integration 17 asserções. Não testado em aparelho real: arrastar com dedo e
+microfone no Motorola, leitores de tela, iPhone/Android/PC velho e uso por
+criança/idoso/deficiência visual. Sequência tolerante não foi implementada:
+janela de tolerância é decisão de produto ainda não definida.

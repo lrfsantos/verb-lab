@@ -204,7 +204,7 @@ else {
 /* ---------- 9. Service worker cache version ---------- */
 section('Service worker');
 const sw = fs.existsSync(path.join(ROOT, 'sw.js')) ? fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8') : '';
-if (/verb-lab-v41-v\d+/.test(sw)) ok('cache versionado (v41)');
+if (/VERSION = 'v13'/.test(sw) && /verb-lab:/.test(sw)) ok('cache versionado e com escopo (v13)');
 else bad('sw.js: cache sem versão v41');
 
 
@@ -390,8 +390,8 @@ section('Revisão espaçada, produção e reportar erro');
   if (/verb-lab-v41-srs|set\(P,'srs'/.test(storeSrc) && !/set\('verb-lab-v3[56]-','srs'/.test(storeSrc))
     ok('SRS persiste só na chave v41 nova (rollback sem perda de progresso)');
   else bad('SRS persistência');
-  if (/verb-lab-v41-v10/.test(sw) && /study\.js\?v=10/.test(sw) && /\?v=10/.test(html) && !/\?v=9/.test(html + sw))
-    ok('assets em ?v=10 e study.js no cache do service worker');
+  if (/VERSION = 'v13'/.test(sw) && /study\.js\?v=13/.test(sw) && /\?v=13/.test(html) && !/\?v=12/.test(html + sw))
+    ok('assets em ?v=13 e study.js no cache do service worker');
   else bad('versão de assets/cache');
   // toda lição tem frases produzíveis suficientes reaproveitando conteúdo
   const producivel = (full, pt) => {
@@ -415,12 +415,10 @@ section('Ouvir no montar, arrastar, reportar ao professor, estudar antes');
   const viewsSrc = fs.readFileSync(path.join(ROOT, 'assets/js/views.js'), 'utf8');
   const appSrc = fs.readFileSync(path.join(ROOT, 'assets/js/app.js'), 'utf8');
   const cssSrc = fs.readFileSync(path.join(ROOT, 'assets/css/components.css'), 'utf8');
-  // 1) montar a frase tem Ouvir/Devagar da frase-alvo; dica e feedback também
+  // 1) dica/montar não entregam áudio da resposta; ouvir e feedback têm Ouvir/Devagar
   const buildBlock = quizSrc.slice(quizSrc.indexOf('Monte a frase em inglês'), quizSrc.indexOf("q.format==='typed'"));
-  if (/speaker\(cleanFull\(q\)\)/.test(buildBlock) &&
-      /const extra='<div class="actions">'\+speaker\(cleanFull\(q\)\)/.test(quizSrc) &&
-      /speaker\(q\.full\)/.test(quizSrc) && /speaker\(cleanFull\(q\)\)/.test(quizSrc.slice(quizSrc.indexOf('Ouça e digite a frase em inglês'), quizSrc.indexOf('Monte a frase em inglês'))))
-    ok('Ouvir/Devagar no montar, no ouvir, na dica da 2ª chance e no feedback');
+  if (!/speaker\(cleanFull\(q\)\)/.test(buildBlock) && /speaker\(q\.full\)/.test(quizSrc) && /speaker\(cleanFull\(q\)\)/.test(quizSrc.slice(quizSrc.indexOf('Ouça e digite a frase em inglês'), quizSrc.indexOf('Monte a frase em inglês'))))
+    ok('sem áudio da resposta na dica/montar; Ouvir/Devagar no ouvir e no feedback');
   else bad('Ouvir/Devagar ausente em algum formato');
   // 2) arrastar para reordenar (pointer events) + tocar tira + setas movem
   const vm = require('vm');
@@ -444,20 +442,179 @@ section('Ouvir no montar, arrastar, reportar ao professor, estudar antes');
     ok('reportar erro nomeia o destino (professor/WhatsApp) e os botões');
   else bad('reportar erro sem destino claro');
   // 4) estudar antes de praticar: home e lição nova têm Estudar como principal
-  const homeBlock = viewsSrc.slice(viewsSrc.indexOf('export function home'), viewsSrc.indexOf('function groupHtml'));
+  const homeBlock = viewsSrc.slice(viewsSrc.indexOf('export function home'), viewsSrc.indexOf('function levelHtml'));
   const lessonBlock = viewsSrc.slice(viewsSrc.indexOf('export async function lessonPage'), viewsSrc.indexOf('export function verbsPage'));
   if (/Estudar a primeira lição/.test(homeBlock) && /Estudar a lição/.test(homeBlock) &&
       homeBlock.slice(homeBlock.indexOf('Estudar a primeira lição')).indexOf('btn-primary') < homeBlock.slice(homeBlock.indexOf('Estudar a primeira lição')).indexOf('>Praticar</button>') &&
-      /data-action="study-lesson">▶ Estudar a lição/.test(lessonBlock) &&
+      /data-action="study-lesson">\$\{icon\('play'\)\} Estudar a lição/.test(lessonBlock) &&
       /id="lessonStudy"/.test(lessonBlock) && /<h2>Praticar<\/h2>/.test(lessonBlock) &&
       lessonBlock.indexOf('id="lessonStudy"') < lessonBlock.indexOf('<h2>Praticar</h2>') &&
       /study-lesson/.test(appSrc))
     ok('lição nova: Estudar a lição é o caminho principal, Praticar depois do estudo');
   else bad('fluxo estudar antes de praticar');
   // lição concluída pode ir direto à prática, sem esconder o estudo
-  if (/const done=lessonDone\(id\)/.test(lessonBlock) && /nxtDone/.test(homeBlock))
+  if (/lessonDone\(id\)|isLessonCompleted\(id\)|lessonState\(id\)/.test(lessonBlock) && /nxtDone/.test(homeBlock))
     ok('lição concluída pode praticar direto, com Estudar a lição acessível');
   else bad('lição concluída sem prática direta');
+}
+
+
+/* ---------- 14. Mapa de níveis / currículo (?v=11) ---------- */
+section('Mapa de níveis e ordem de estudo');
+{
+  const levels = curriculum.levels || [];
+  const cpath = curriculum.path || [];
+  const tracks = curriculum.tracks || [];
+  // níveis simples em português, ordem única e crescente
+  const levelIds = levels.map(l => l.id);
+  if (levels.length === 4 && levels.every(l => l.id && l.name && l.desc && l.order > 0) &&
+      new Set(levelIds).size === levels.length &&
+      new Set(levels.map(l => l.order)).size === levels.length)
+    ok('4 níveis com nome, descrição e ordem únicos (' + levels.map(l => l.name).join(' / ') + ')');
+  else bad('níveis do currículo', JSON.stringify(levels.map(l => l.id)));
+  // toda lição tem nível e ordem únicos; nenhuma lição fora do mapa, nenhuma a mais
+  const pathIds = cpath.map(p => p.id);
+  const orders = cpath.map(p => p.order);
+  if (cpath.length === lessonIds.length &&
+      lessonIds.every(id => pathIds.includes(id)) &&
+      new Set(pathIds).size === cpath.length &&
+      new Set(orders).size === orders.length &&
+      cpath.every(p => levelIds.includes(p.level) && p.track))
+    ok('toda lição tem nível e ordem únicos no mapa (' + cpath.length + ' lições)');
+  else bad('mapa de níveis incompleto/duplicado', pathIds.join(','));
+  // pré-requisitos existem, vêm antes na ordem e não são a própria lição
+  const byId = new Map(cpath.map(p => [p.id, p]));
+  const preRuins = [];
+  cpath.forEach(p => (p.prerequisites || []).forEach(pre => {
+    if (!byId.has(pre) || pre === p.id || byId.get(pre).order >= p.order)
+      preRuins.push(p.id + '->' + pre);
+  }));
+  if (!preRuins.length) ok('pré-requisitos existem e vêm antes na ordem de estudo');
+  else bad('pré-requisito inválido', preRuins.join(', '));
+  // ordem começa pelo presente simples e termina na forma mais avançada
+  const sorted = cpath.slice().sort((a, b) => a.order - b.order);
+  if (sorted[0].id === 'present-simple' && sorted[sorted.length - 1].id === 'future-perfect-continuous' &&
+      sorted.every((p, i) => p.order === i + 1))
+    ok('ordem de estudo 1..19, do Presente simples ao Future Perfect Continuous');
+  else bad('ordem de estudo', sorted.map(p => p.id).join(','));
+  // lógica pura real de study.js: progresso por nível, nível atual, próxima lição
+  const vm = require('vm');
+  const src = fs.readFileSync(path.join(ROOT, 'assets/js/study.js'), 'utf8')
+    .replace(/^export /gm, '');
+  const sandbox = { module: { exports: {} } };
+  vm.runInNewContext(src + '\nmodule.exports={pathByLevel,levelProgress,currentLevel,nextInPath};', sandbox);
+  const cu = sandbox.module.exports;
+  const prog0 = cu.levelProgress(levels, cpath, [], 'verbs');
+  const cur0 = cu.currentLevel(levels, cpath, [], 'verbs');
+  const done5 = sorted.slice(0, 5).map(p => p.id);
+  const prog5 = cu.levelProgress(levels, cpath, done5, 'verbs');
+  const cur5 = cu.currentLevel(levels, cpath, done5, 'verbs');
+  const curAll = cu.currentLevel(levels, cpath, pathIds, 'verbs');
+  if (prog0.length === 4 && prog0.map(g => g.total).join(',') === '5,5,5,4' &&
+      prog0.every(g => g.done === 0) &&
+      cur0.level.id === 'comecando' && cur0.next.id === 'present-simple' &&
+      prog5[0].done === 5 && prog5[0].next === null &&
+      cur5.level.id === 'basico' && cur5.next.id === 'past-continuous' &&
+      cu.nextInPath(cpath, done5, 'verbs').id === 'past-continuous' &&
+      curAll.level.id === 'avancado' && curAll.next === null && curAll.done === 4)
+    ok('progresso por nível, nível atual e próxima lição (5/5/5/4)');
+  else bad('progresso por nível', JSON.stringify({ prog0: prog0.map(g => [g.level.id, g.done, g.total]),
+    cur0: cur0 && cur0.level.id, cur5: cur5 && cur5.level.id, curAll: curAll && curAll.level.id }));
+  // pular lição não trava: próxima continua sendo a primeira não concluída
+  if (cu.nextInPath(cpath, ['present-perfect'], 'verbs').id === 'present-simple')
+    ok('pular uma lição não trava o mapa (próxima = primeira não concluída)');
+  else bad('próxima lição após pulo');
+  // trilha futura: estrutura aceita outro track sem exibir trilha vazia
+  const futurePath = [...cpath,
+    { id: 'vocab-casa', track: 'vocabulary', level: 'comecando', order: 1, prerequisites: [] }];
+  const verbGroups = cu.pathByLevel(levels, futurePath, 'verbs');
+  const vocabGroups = cu.pathByLevel(levels, futurePath, 'vocabulary');
+  const dataSrc = fs.readFileSync(path.join(ROOT, 'assets/js/data.js'), 'utf8');
+  if (verbGroups.reduce((n, g) => n + g.items.length, 0) === 19 &&
+      vocabGroups.length === 1 && vocabGroups[0].items.length === 1 &&
+      tracks.every(t => cpath.some(p => p.track === t.id)) &&
+      /tracksWithLessons/.test(dataSrc))
+    ok('trilha nova entra pelo path/track; nenhuma trilha vazia é exibida');
+  else bad('arquitetura de trilhas futuras');
+  // interface: lista por nível com progresso; home com nível atual compacto
+  const viewsSrc = fs.readFileSync(path.join(ROOT, 'assets/js/views.js'), 'utf8');
+  if (/Nível \$\{level\.order\} • \$\{esc\(level\.name\)\}/.test(viewsSrc) &&
+      /\$\{done\} de \$\{total\} concluídas/.test(viewsSrc) &&
+      /Antes desta: /.test(viewsSrc) &&
+      /Nível \$\{cur\.level\.order\} • \$\{esc\(cur\.level\.name\)\}/.test(viewsSrc) &&
+      /Neste nível: \$\{cur\.done\} de \$\{cur\.total\}/.test(viewsSrc) &&
+      /lições em \$\{curriculumLevels\(\)\.length\} níveis, na ordem de estudo/.test(viewsSrc) &&
+      !/em breve/i.test(viewsSrc))
+    ok('interface: lista por nível com progresso e home com nível atual, sem tela vazia');
+  else bad('interface do mapa de níveis');
+  // ids/progresso intactos: mapa não renomeia lição nem cria chave nova de progresso
+  const storeSrc = fs.readFileSync(path.join(ROOT, 'assets/js/store.js'), 'utf8');
+  if (!/levelProgress|curriculumPath|verb-lab-v41-level/.test(storeSrc) &&
+      lessonIds.every(id => lessons[id] && lessons[id].id === id))
+    ok('mapa não altera ids das lições nem o progresso salvo');
+  else bad('mapa mexeu em ids/progresso');
+}
+
+/* ---------- 15. Redesign editorial (?v=12) ---------- */
+section('Redesign: caderno de laboratório editorial');
+{
+  const css = ['tokens','base','components','views']
+    .map(n => fs.readFileSync(path.join(ROOT,'assets/css/'+n+'.css'),'utf8')).join('\n');
+  const js = ['app','views','quiz','speech','utils']
+    .map(n => fs.readFileSync(path.join(ROOT,'assets/js/'+n+'.js'),'utf8')).join('\n');
+  const html = fs.readFileSync(path.join(ROOT,'index.html'),'utf8');
+  const iconSvg = fs.readFileSync(path.join(ROOT,'icon.svg'),'utf8');
+  // sem o visual de template: nada de vidro, gradiente decorativo ou sombra
+  if (!/backdrop-filter|radial-gradient|linear-gradient\(160deg/.test(css) &&
+      /--shadow:none/.test(css) && /--radius:6px/.test(css) &&
+      !/#eef3ff|#0057d9|#7c3aed/.test(css + html))
+    ok('sem glassmorphism, gradiente decorativo, sombra ou azul-lavanda de template');
+  else bad('visual antigo de template ainda presente');
+  // identidade: papel, tinta, vermelho de correção, serifada + mono do sistema
+  if (/#fbf8f1/.test(css) && /#172033/.test(css) && /#a62b1f/.test(css) &&
+      /--font-display:[^;]*Georgia/.test(css) && /--font-mono:[^;]*ui-monospace/.test(css) &&
+      !/fonts\.googleapis|@import/.test(css))
+    ok('paleta papel/tinta/vermelho de correção e fontes só do sistema (offline)');
+  else bad('identidade visual/fontes');
+  // pronúncia como elemento principal: mono, vermelho, margem de caderno
+  if (/\.pron\{[^}]*font-family:var\(--font-mono\)[^}]*color:var\(--mark\)/.test(css) &&
+      /\.example\{[^}]*border-left:3px solid var\(--mark\)/.test(css) &&
+      /\.example \.en\{[^}]*font-family:var\(--font-display\)/.test(css))
+    ok('pronúncia em mono vermelho e inglês em serifada grande nos exemplos');
+  else bad('pronúncia sem destaque visual');
+  // nenhum emoji/símbolo como ícone; ícones SVG próprios currentColor
+  if (!/[✎🎙▶⌂☰↻⚙✕⌄]/.test(js + html) &&
+      /const ICONS=/.test(js) && /stroke="currentColor"/.test(js) &&
+      (html.match(/<svg/g) || []).length >= 8)
+    ok('ícones SVG próprios (currentColor), nenhum emoji como ícone de interface');
+  else bad('emoji/símbolo ainda usado como ícone');
+  // marca: V de tinta com acento da sílaba forte, coerente no header
+  if (/#172033/.test(iconSvg) && /#a62b1f/.test(iconSvg) && /class="mark"/.test(html))
+    ok('marca V de tinta com acento vermelho da sílaba forte');
+  else bad('marca/icon.svg');
+  // acessibilidade preservada no redesign
+  if (/:focus-visible\{outline:3px solid var\(--focus\)/.test(css) &&
+      /prefers-reduced-motion/.test(css) && /data-theme="contrast"/.test(css) &&
+      /data-theme="dark"/.test(css) && /min-height:3\.5rem/.test(css) &&
+      /min-height:4rem/.test(css))
+    ok('foco visível, escuro, alto contraste, movimento reduzido e alvos grandes mantidos');
+  else bad('acessibilidade regrediu no redesign');
+}
+
+
+/* ---------- 16. Regressões P0 da bateria rigorosa (?v=13) ---------- */
+section('Regressões P0 nomeadas');
+{
+  const {execFileSync}=require('child_process');
+  for(const f of ['regression-content-pronunciation.js','regression-progress-economy.js','regression-offline-a11y.js','regression-integration.js']){
+    try{execFileSync(process.execPath,[path.join(ROOT,'tests',f)],{stdio:'pipe'});ok('regressão P0: '+f);}
+    catch(e){bad('regressão P0: '+f,String(e.stdout||e.message).slice(-500));}
+  }
+  const files=['index.html','sw.js',...fs.readdirSync(path.join(ROOT,'assets/js')).map(f=>'assets/js/'+f)];
+  const versions=new Set();
+  files.forEach(f=>{const s=fs.readFileSync(path.join(ROOT,f),'utf8');[...s.matchAll(/\?v=(\d+)/g)].forEach(m=>versions.add(m[1]));});
+  if(versions.size===1&&versions.has('13'))ok('consistência ?v=13 em index, SW e todos os imports JS');
+  else bad('consistência ?v=',[...versions].join(','));
 }
 
 /* ---------- summary ---------- */
