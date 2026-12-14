@@ -1,9 +1,10 @@
-import {$,esc,toast,openDialog,closeDialog,trapDialogTab} from './utils.js?v=24';
-import {D,loadData,loadAllLessons} from './data.js?v=24';
-import {S,save,setPref,recordStudy,pruneSrs,resetProgress,setDailyGoal,progressSummary,exportProgress,importProgress} from './store.js?v=24';
-import {speak} from './speech.js?v=24';
-import * as V from './views.js?v=24';
-import * as Q from './quiz.js?v=24';
+import {$,esc,toast,openDialog,closeDialog,trapDialogTab} from './utils.js?v=25';
+import {D,loadData,loadAllLessons} from './data.js?v=25';
+import {S,save,setPref,recordStudy,pruneSrs,resetProgress,setDailyGoal,progressSummary,exportProgress,importProgress,buyFreeze} from './store.js?v=25';
+import {speak} from './speech.js?v=25';
+import * as V from './views.js?v=25';
+import * as Q from './quiz.js?v=25';
+import * as X from './extras.js?v=25';
 const TS=[1,1.15,1.35,1.6,2];let tsIdx=Math.max(0,TS.indexOf(parseFloat(S.ts)||1));
 let verbQ='',verbCat='Todos',lessonQ='',deferredInstall=null,lastFocus=null;
 function applyPrefs(){document.documentElement.dataset.theme=S.theme||'auto';
@@ -25,6 +26,10 @@ function optionsPage(){const seg=(name,opts,cur)=>`<div class="seg" role="group"
  <div class="option-row"><div><h2>Tema</h2></div>${seg('theme',[['auto','Automático'],['light','Claro'],['dark','Escuro'],['contrast','Alto contraste']],S.theme)}</div>
  <div class="option-row"><div><h2>Espaçamento</h2></div>${seg('spacing',[['normal','Normal'],['roomy','Amplo']],S.spacing||'normal')}</div>
  </section>
+ <section class="card mt-1"><h2>Sequência tolerante</h2>
+ <p class="muted">Você ganha 1 moedinha a cada 20 XP. Um congelamento custa ${progressSummary().freezePrice} moedinhas, você guarda no máximo ${progressSummary().freezeMax}, e ele é usado sozinho num dia que você não estudar — viagem, cansaço, imprevisto — sem quebrar a sequência. Se faltar mais dias do que você tem guardado, nada é gasto e a sequência recomeça.</p>
+ <p>Moedinhas: <strong>${progressSummary().coins}</strong> • Congelamentos guardados: <strong>${progressSummary().freezes} de ${progressSummary().freezeMax}</strong></p>
+ <div class="actions"><button class="btn-primary" data-action="buy-freeze" ${progressSummary().coins<progressSummary().freezePrice||progressSummary().freezes>=progressSummary().freezeMax?'disabled':''}>Comprar congelamento por ${progressSummary().freezePrice} moedinhas</button></div></section>
  <section class="card mt-1"><h2>Para professores</h2>
  <p class="muted">Monte um link que abre o app já nas áreas escolhidas.</p>
  ${[['pres','Presente'],['past','Passado'],['part','Particípio'],['prep','Combinações']].map(([id,n])=>
@@ -40,9 +45,9 @@ function optionsPage(){const seg=(name,opts,cur)=>`<div class="seg" role="group"
  <button class="btn-soft" data-action="reset">Apagar meu progresso</button></div>
  <p class="muted">Verb Lab • estudo livre e não comercial • progresso salvo só neste aparelho.</p></section>`}
 const PAGE_TITLES={inicio:'Início',licoes:'Lições',licao:'Lição',verbos:'Verbos',dia:'Verbos de hoje',
- erros:'Revisar',opcoes:'Opções',tabela:'Tabela de irregulares',ajuda:'Ajuda e guia'};
+ erros:'Revisar',opcoes:'Opções',tabela:'Tabela de irregulares',ajuda:'Ajuda e guia',phrasal:'Phrasal verbs',vocab:'Vocabulário por tema',escuta:'Escuta'};
 async function route({focus=false}={}){const h=(location.hash||'#/inicio').replace(/^#\//,'');const [page,a,b]=h.split('/');
- const main=$('main');const nav={inicio:'inicio',licoes:'licoes',licao:'licoes',verbos:'verbos',dia:'verbos',erros:'erros',opcoes:'opcoes',tabela:'verbos',ajuda:'opcoes'}[page];
+ const main=$('main');const nav={inicio:'inicio',licoes:'licoes',licao:'licoes',verbos:'verbos',dia:'verbos',erros:'erros',opcoes:'opcoes',tabela:'verbos',ajuda:'opcoes',phrasal:'licoes',vocab:'licoes',escuta:'licoes'}[page];
  document.querySelectorAll('[data-nav]').forEach(x=>{
   if(x.dataset.nav===nav)x.setAttribute('aria-current','page');
   else x.removeAttribute('aria-current')});
@@ -58,6 +63,9 @@ async function route({focus=false}={}){const h=(location.hash||'#/inicio').repla
   else if(page==='dia')main.innerHTML=V.dailyPage(a||'pres',parseInt(b||'0',10)||0);
   else if(page==='erros')main.innerHTML=V.errorsPage();
   else if(page==='tabela')main.innerHTML=V.chartPage();
+  else if(page==='phrasal')main.innerHTML=a?X.phrasalGroupPage(a):X.phrasalPage();
+  else if(page==='vocab')main.innerHTML=a?X.vocabThemePage(a):X.vocabPage();
+  else if(page==='escuta')main.innerHTML=a?X.listeningDialoguePage(a):X.listeningPage();
   else if(page==='ajuda')main.innerHTML=V.helpPage();
   else if(page==='opcoes')main.innerHTML=optionsPage();
   else main.innerHTML=V.home();
@@ -73,6 +81,10 @@ document.addEventListener('click',async e=>{const el=e.target.closest('[data-act
  const a=el.dataset.action;
  if(a==='skip-to-main')$('main').focus({preventScroll:true});
  else if(a==='retry-route')route({focus:true});
+ else if(a==='buy-freeze'){const r=buyFreeze();
+  toast(r.ok?'Congelamento guardado. Ele cobre um dia sem estudar.'
+   :r.reason==='full'?'Você já tem o máximo de congelamentos guardados.'
+   :'Moedinhas insuficientes: um congelamento custa 5.');route()}
  else if(a==='goal'){const r=setDailyGoal(parseInt(el.dataset.value,10));
   toast('Meta de hoje: '+r.goal+' XP');route()}
  else if(a==='speak')speak(el.dataset.text,el,1);
@@ -90,6 +102,9 @@ document.addEventListener('click',async e=>{const el=e.target.closest('[data-act
  else if(a==='speak-write')Q.speakWrite();
  else if(a==='report-share')Q.reportShare();
  else if(a==='report-copy')Q.reportCopy();
+ else if(a==='quiz-phrasal')Q.startQuiz(X.phrasalQuiz(el.dataset.id),{mode:'phrasal',form:el.dataset.id,done:()=>route({focus:true})});
+ else if(a==='quiz-vocab')Q.startQuiz(X.vocabQuiz(el.dataset.id),{mode:'vocab',form:el.dataset.id,done:()=>route({focus:true})});
+ else if(a==='quiz-listening')Q.startQuiz(X.listeningQuiz(el.dataset.id),{mode:'listening',form:el.dataset.id,done:()=>route({focus:true})});
  else if(a==='quiz-daily'){const tab=el.dataset.tab;Q.startQuiz(Q.verbQuestions(V.dailyRound(tab),tab),{mode:'daily',form:tab,done:()=>route({focus:true})})}
  else if(a==='new-round'){V.newRound(el.dataset.tab);location.hash='#/dia/'+el.dataset.tab+'/0';route();toast('Novos verbos!')}
  else if(a==='answer')Q.answer(parseInt(el.dataset.i,10));

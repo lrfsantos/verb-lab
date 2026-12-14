@@ -1,8 +1,8 @@
-import {esc,safeHtml,fold,shuffle,icon,progressBar} from './utils.js?v=24';
-import {D,allForms,loadLesson,curriculumLevels,curriculumPath,lessonMeta} from './data.js?v=24';
-import {S,today,last7Days,progressSummary,isLessonCompleted,isLessonStudied,lessonState} from './store.js?v=24';
-import {speaker,pronCue,sentencePron,canRecognize,pronForForm,pronLegendHtml} from './speech.js?v=24';
-import {levelProgress,currentLevel,nextInPath} from './study.js?v=24';
+import {esc,safeHtml,fold,shuffle,icon,progressBar} from './utils.js?v=25';
+import {D,allForms,loadLesson,curriculumLevels,curriculumPath,lessonMeta} from './data.js?v=25';
+import {S,today,last7Days,progressSummary,isLessonCompleted,isLessonStudied,lessonState} from './store.js?v=25';
+import {speaker,pronCue,sentencePron,canRecognize,pronForForm,pronLegendHtml} from './speech.js?v=25';
+import {levelProgress,currentLevel,nextInPath} from './study.js?v=25';
 /* Concluída ≠ estudada: só o quiz da lição com ≥2/3 conclui. */
 export const lessonDone=id=>isLessonCompleted(id);
 export const lessonStudied=id=>isLessonStudied(id);
@@ -37,6 +37,8 @@ export function home(){const nxt=nextLesson(),done=allForms().filter(f=>lessonDo
  <div class="goal-line">${progressBar(Math.min(sum.dailyXp,sum.dailyGoal),sum.dailyGoal,'Meta de XP de hoje')}
  <span>${sum.goalMet?'Meta de hoje cumprida':'Meta de hoje'}: ${sum.dailyXp} de ${sum.dailyGoal} XP</span>
  <span class="week-dots" role="img" aria-label="Últimos 7 dias: ${last7Days().filter(d=>d.practiced).length} com prática">${last7Days().map(d=>`<span class="day-dot${d.practiced?' on':''}${d.isToday?' today':''}" title="${d.label}${d.practiced?' — praticou':''}">${d.label[0].toUpperCase()}</span>`).join('')}</span></div>
+ <p class="muted">Moedinhas: ${sum.coins} • Congelamentos guardados: ${sum.freezes} de ${sum.freezeMax}. Um congelamento custa ${sum.freezePrice} moedinhas e cobre um dia sem estudar, sem quebrar a sequência.${sum.frozenToday?' Hoje está congelado.':''}</p>
+ ${sum.coins>=sum.freezePrice&&sum.freezes<sum.freezeMax?`<div class="actions"><button class="btn-soft" data-action="buy-freeze">Comprar congelamento por ${sum.freezePrice} moedinhas</button></div>`:''}
  ${first?'<p class="muted">XP são os pontos que você ganha ao acertar. Sequência são os dias seguidos praticando. A+ deixa a letra maior.</p>':''}
  </section>
  <div class="grid mt-1">
@@ -44,6 +46,9 @@ export function home(){const nxt=nextLesson(),done=allForms().filter(f=>lessonDo
   <button class="lesson-row text-left" data-action="keep"><span><strong>Treino rápido</strong><small>6 perguntas da sua dificuldade</small></span>${icon('chevron')}</button>
   ${sum.srsBatchCount?`<a class="lesson-row" href="#/erros"><span><strong>Revisão de hoje</strong><small>${sum.srsBatchCount} ${sum.srsBatchCount===1?'item':'itens'} para hoje${sum.srsRemaining?` • ${sum.srsRemaining} ${sum.srsRemaining===1?'fica':'ficam'} para os próximos dias`:''}</small></span>${icon('chevron')}</a>`:''}
   <a class="lesson-row" href="#/tabela"><span><strong>Tabela de irregulares</strong><small>Base, passado e particípio para consultar e imprimir</small></span>${icon('chevron')}</a>
+  <a class="lesson-row" href="#/phrasal"><span><strong>Phrasal verbs</strong><small>Combinações por verbo, com sentido em português</small></span>${icon('chevron')}</a>
+  <a class="lesson-row" href="#/vocab"><span><strong>Vocabulário por tema</strong><small>Família, casa, comida, cidade e mais</small></span>${icon('chevron')}</a>
+  <a class="lesson-row" href="#/escuta"><span><strong>Escuta</strong><small>Diálogos curtos para ouvir e responder</small></span>${icon('chevron')}</a>
   <a class="lesson-row" href="#/licoes"><span><strong>Todas as lições</strong><small>${total} lições em ${curriculumLevels().length} níveis, na ordem de estudo</small></span>${icon('chevron')}</a>
  </div>`}
 /* Lista agrupada pelo mapa de níveis, na ordem de estudo recomendada.
