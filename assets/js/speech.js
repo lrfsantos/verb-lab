@@ -1,4 +1,4 @@
-import {esc,toast,icon} from './utils.js?v=13';import {pronFor,D} from './data.js?v=13';
+import {esc,toast,icon} from './utils.js?v=24';import {pronFor,D} from './data.js?v=24';
 let voice=null,local=[];
 function init(){try{const vs=speechSynthesis.getVoices();local=vs.filter(v=>v.localService&&v.lang?.toLowerCase().startsWith('en'));
  voice=vs.find(v=>v.lang?.toLowerCase().replace('_','-')==='en-us'&&v.localService)||vs.find(v=>v.lang?.toLowerCase().startsWith('en'))||null}catch{}}
@@ -6,9 +6,12 @@ if(typeof window!=='undefined'&&'speechSynthesis' in window){init();speechSynthe
 export function speak(text,btn,rate=1){try{
  if(!('speechSynthesis' in window)){toast('Áudio não suportado neste navegador');return}
  speechSynthesis.cancel();btn?.classList.add('playing');
- const u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=rate;
- if(rate<.9&&(local[0]||voice?.localService))u.voice=local[0]||voice;else if(voice)u.voice=voice;
- u.onend=u.onerror=()=>btn?.classList.remove('playing');speechSynthesis.speak(u);
+ const chosen=rate<.9?(local[0]||voice):voice;
+ const parts=rate<.9?String(text).match(/[^,.;:!?]+[,.;:!?]?/g)||[text]:[text];
+ parts.forEach((part,i)=>{const u=new SpeechSynthesisUtterance(part.trim());u.lang='en-US';u.rate=rate;u.pitch=1;
+  if(chosen)u.voice=chosen;
+  if(i===parts.length-1)u.onend=u.onerror=()=>btn?.classList.remove('playing');
+  speechSynthesis.speak(u)});
 }catch{toast('Não consegui tocar o áudio')}}
 export const speaker=(text,label='Ouvir')=>`<button type="button" class="speaker" data-action="speak" data-text="${esc(text)}" aria-label="Ouvir em inglês: ${esc(text)}">${icon('sound')} ${esc(label)}</button>
  <button type="button" class="speaker" data-action="speak-slow" data-text="${esc(text)}" aria-label="Ouvir devagar: ${esc(text)}">Devagar</button>`;
@@ -28,6 +31,63 @@ export function pronForForm(word,form){
  const formWord=v?({base:v.base,third:v.third,ing:v.ing,past:v.past,part:v.part}[form]):null;
  return pronFor(formWord||w)||'';
 }
+
+/* Comparação brasileira curta, derivada da legenda (+legend): só os símbolos
+   especiais presentes na pronúncia exibida, para o aluno não precisar caçar
+   a legenda. Ex.: "Â = â de câmera · Ó = ó de porta". */
+const PRON_HELP_SKIP=new Set(['MAIÚSCULAS','minúsculas','H','R','K','U / I no início']);
+function shortLegendPt(row,symbol){
+ const pt=row.pt||'',q=[...pt.matchAll(/“([^”]+)”/g)].map(m=>m[1]);
+ const parts=row.symbol.split(/\s*(?:×|\/)\s*/),idx=parts.indexOf(symbol);
+ if(symbol==='TH'||symbol==='DH')return pt.split(';')[0];
+ if(symbol==='Z final')return 'z com voz';
+ if(symbol==='L final')return 'língua no céu da boca';
+ if(symbol==='ÉÉ')return 'é longo de '+(q[1]||'pé');
+ if(symbol==='ÍI')return 'i longo';
+ if(symbol==='ÚU')return 'u longo';
+ if(symbol==='Û')return 'u curto e relaxado';
+ if(symbol==='ÊI')return 'ei de '+(q[2]||'lei');
+ if(symbol==='ÔU')return 'ô deslizando para u';
+ if(symbol==='ÍÂR')return 'i deslizando para â com r';
+ if(parts.length>1&&q.length>=parts.length&&['ÁI','ÁU','ÓI','GU','KU'].includes(symbol))
+  return ({'ÁI':'ai','ÁU':'au','ÓI':'ói','GU':'gu','KU':'qu'}[symbol]||symbol.toLowerCase())+' de '+q[idx];
+ if(q.length>=2)return q[0]+' de '+q[1];
+ return pt.split(/[;,]/)[0];
+}
+export function pronHelp(pron){
+ const text=String(pron||'');if(!text)return'';
+ const candidates=[];
+ for(const row of pronLegend()){
+  if(PRON_HELP_SKIP.has(row.symbol))continue;
+  for(const symbol of row.symbol.split(/\s*(?:×|\/)\s*/)){
+   if(symbol==='L final'||symbol==='Z final'){
+    const letter=symbol[0];
+    if(new RegExp(letter+'(?=$|[\\s.,!?;:])').test(text))
+     candidates.push({at:text.search(new RegExp(letter+'(?=$|[\\s.,!?;:])')),symbol,label:symbol+' = '+shortLegendPt(row,symbol)});
+    continue;
+   }
+   const needle=symbol==='iu'?'iu':symbol;
+   const at=text.indexOf(needle);
+   if(at>=0)candidates.push({at,symbol,label:symbol+' = '+shortLegendPt(row,symbol)});
+  }
+ }
+ /* Maior símbolo vence no mesmo ponto: ÉÉ antes de É, ÂR antes de Â. */
+ const prio=s=>['Â','Ó','ÉÉ','Ê','ÍI','Û','ÚU','TH','DH','ÂR','ÁR'].indexOf(s);
+ candidates.sort((a,b)=>(prio(a.symbol)<0?99:prio(a.symbol))-(prio(b.symbol)<0?99:prio(b.symbol))||a.at-b.at||b.symbol.length-a.symbol.length);
+ const used=[],labels=[];
+ for(const c of candidates){
+  const end=c.at+c.symbol.length;
+  if(used.some(([a,b])=>c.at<b&&end>a))continue;
+  used.push([c.at,end]);labels.push(c.label);
+  if(labels.length>=4)break;
+ }
+ return labels.length?`<p class="pron-help" aria-label="Comparação com sons do português">${esc(labels.join(' · '))}</p>`:'';
+}
+export const pronLegendHtml=()=>{const rows=pronLegend();if(!rows.length)return'';
+ return `<details class="acc pron-legend"><summary>Como ler a pronúncia${icon('chevronDown')}</summary><div class="acc-body">
+ <p>Leia como português. A parte em MAIÚSCULAS é a sílaba forte.</p>
+ <ul>${rows.map(r=>`<li><strong>${esc(r.symbol)}</strong> — ${esc(r.pt)}${r.example?` <span class="muted">(${esc(r.example)})</span>`:''}</li>`).join('')}</ul></div></details>`};
+
 export function pronCue(word){
  const w=String(word||'').trim().toLowerCase();
  const variants=pronVariants(w);
@@ -52,12 +112,12 @@ const WEAK={the:'dhâ',a:'â',an:'ân',to:'tâ',of:'âv',for:'fâr',at:'ât',by:
  has:'hâz',had:'hâd',do:'dâ',does:'dâz',did:'did',will:'uil',would:'uúd',can:'kân',could:'kúd',
  should:'shúd',must:'mâst',may:'mêi',might:'máit',shall:'shâl',he:'hii',she:'shii',it:'it',
  we:'uii',they:'dhêi',you:'iuu',i:'ái',me:'mii',him:'him',her:'hâr',us:'âs',them:'dhêm',
- my:'mái',your:'iór',his:'hiz',its:'its',our:'áu-âr',their:'dhéâr',this:'dhis',that:'dhét',
- there:'dhéâr',here:'híâr',in:'in',on:'ân',with:'uidh',from:'frâm',about:'â-báut',into:'ín-tu',
- been:'bin',being:'bii-ing',because:'bi-kâz',so:'sôu',when:'uén',where:'uéâr',what:'uât'};
-const STRONG={have:'HÉÉV',has:'HÉÉZ',had:'HÉÉD',do:'DUU',does:'DÂZ',did:'DÍD',can:'KÉÉN',
- will:'UÍL',would:'UÚD',could:'KÚD',should:'SHÚD',must:'MÂST',may:'MÊI',might:'MÁIT',
- am:'ÉÉM',is:'ÍZ',are:'ÂR',was:'UÂZ',were:'UÂR',shall:'SHÉÉL'};
+ my:'mái',your:'iór',his:'hiz',its:'its',our:'áu-âr',their:'dhâr',this:'dhis',that:'dhât',
+ there:'dhâr',here:'hîâr',in:'in',on:'ân',with:'uidh',from:'frâm',about:'â-báut',into:'ín-tu',
+ been:'bin',being:'bii-ing',because:'bi-kâz',so:'sôu',when:'uén',where:'uâr',what:'uót'};
+const STRONG={have:'HÉÉV',has:'HÉÉZ',had:'HÉÉD',do:'DÚU',does:'DÂZ',did:'DÊD',can:'KÉÉN',
+ will:'UÊL',would:'UÛD',could:'KÛD',should:'SHÛD',must:'MÂST',may:'MÊI',might:'MÁIT',
+ am:'ÉÉM',is:'ÊZ',are:'ÁR',was:'UÓZ',were:'UÂR',shall:'SHÉÉL'};
 const NUM1=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve',
  'thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'];
 const NUM10=['','','twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety'];
@@ -109,20 +169,23 @@ function heteronymPron(low,prev,next,all){
  const has=(...ws)=>ws.some(w=>all.includes(w));
  switch(low){
   case 'read': /* passado/particípio RÉD: have/has/had read ou marcador de passado */
-   return (['have','has','had'].includes(prev)||has('yesterday','ago')||/last (night|week|month|year)/.test(all.join(' ')))?'RÉD':'RIID';
-  case 'live': return ['music','show','concert','tv','broadcast','performance','stream','game','news','football'].includes(next)||(prev==='on'&&next==='tv')?'LÁIV':'LÍV';
+   return (['have','has','had'].includes(prev)||has('yesterday','ago')||/last (night|week|month|year)/.test(all.join(' ')))?'RÉD':'RÍID';
+  case 'live': return ['music','show','concert','tv','broadcast','performance','stream','game','news','football'].includes(next)||(prev==='on'&&next==='tv')?'LÁIV':'LÊV';
   case 'close': return next==='to'||(['is','are','was','were','am','be','very','so','too'].includes(prev)&&(!next||['to','now','today'].includes(next)))?'KLÔUS':'KLÔUZ';
   case 'use': return ['no','the','a','an','any','much'].includes(prev)&&(!next||['to','of','for'].includes(next))?'IÚUS':'IÚUZ';
   case 'present': return ['perfect','day','time','situation'].includes(next)||['a','an','the','this','that','my','your','his','her','our','their'].includes(prev)?'PRÉ-zânt':'pri-ZÉNT';
-  case 'project': return AUX_PREV.has(prev)?'prâ-DJÉKT':'PRÂ-djekt';
-  case 'perfect': return AUX_PREV.has(prev)?'pâr-FÉKT':'PÂR-fikt';
+  case 'project': return AUX_PREV.has(prev)?'prâ-DJÉKT':'PRÓ-djekt';
+  case 'perfect': /* imperativo inicial: Perfect your English = verbo; a perfect day = adjetivo */
+   return (AUX_PREV.has(prev)||(!prev&&['your','my','his','her','their','our','the','it','this','that'].includes(next)))?'pâr-FÉKT':'PÂR-fikt';
   case 'lead': return ['pipe','poisoning','paint'].includes(next)||prev==='of'?'LÉD':'LIID';
-  case 'wind': return next==='up'||AUX_PREV.has(prev)?'UÁIND':'UÍND';
-  case 'tear': return next==='up'||AUX_PREV.has(prev)?'TÉR':'TÉÂR';
+  case 'wind': return next==='up'||AUX_PREV.has(prev)?'UÁIND':'UÊND';
+  case 'tear': return next==='up'||AUX_PREV.has(prev)?'TÉR':'TÉR';
   case 'minute': return ['detail','difference','amount'].includes(next)?'mai-NIÚUT':'MÍ-nit';
-  case 'lives': return ['their','our','many','the','these','those'].includes(prev)?'LÁIVZ':'LÍVZ';
+  case 'lives': return ['their','our','many','the','these','those'].includes(prev)?'LÁIVZ':'LÊVZ';
   case 'wound': return next==='up'?'UÁUND':'UUND';
   case 'graduate': return ['student','students','school','degree'].includes(next)?'GRÉ-dju-ât':'GRÉ-dju-êit';
+  case 'that': /* conjunção fraca dhât; demonstrativo antes de substantivo dhét */
+   return ['book','day','car','house','man','woman','one','time','way','thing','place','morning','night','week','year','movie','song','idea','problem','question','answer'].includes(next)?'dhét':'dhât';
   default:return null;
  }
 }
@@ -178,7 +241,7 @@ export function sentencePron(text){
  }
  if(known/words.length<0.85)return'';
  const txt=out.join(' ').replace(/\s+([.,!?;:])/g,'$1').replace(/\s+/g,' ').trim();
- return `<div class="pron pron-sentence" aria-label="Pronúncia aproximada da frase">${esc(txt)}</div>`;
+ return `<div class="pron pron-sentence" aria-label="Pronúncia aproximada da frase">${esc(txt)}</div>${pronHelp(txt)}`;
 }
 /* Produção oral sem custo: reconhecimento de voz embutido do navegador.
    O Verb Lab não grava, não envia e não guarda a voz; quem reconhece é o

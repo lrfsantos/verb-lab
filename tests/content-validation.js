@@ -204,7 +204,7 @@ else {
 /* ---------- 9. Service worker cache version ---------- */
 section('Service worker');
 const sw = fs.existsSync(path.join(ROOT, 'sw.js')) ? fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8') : '';
-if (/VERSION = 'v13'/.test(sw) && /verb-lab:/.test(sw)) ok('cache versionado e com escopo (v13)');
+if (/VERSION = 'v24'/.test(sw) && /verb-lab:/.test(sw)) ok('cache versionado e com escopo (v24)');
 else bad('sw.js: cache sem versão v41');
 
 
@@ -272,15 +272,15 @@ section('Auditoria de pronúncia');
   const dup = keys.filter((k, i) => keys.indexOf(k) !== i);
   if (!dup.length) ok('nenhuma chave duplicada em pronunciation.json');
   else bad('chaves duplicadas em pronunciation.json', [...new Set(dup)].join(', '));
-  // convenção: sílaba forte em MAIÚSCULAS, -ing átono em minúsculas, II/UU longos
-  const semTonica = entries.filter(([, v]) => !/[A-ZÁÉÍÓÚÂÊÔÃÕ]/.test(v));
+  // convenção: sílaba forte em MAIÚSCULAS, -ing átono em minúsculas, ÍI/ÚU longos
+  const semTonica = entries.filter(([, v]) => !/[A-ZÁÉÊÓÛÂÊÔÃÕ]/.test(v));
   if (!semTonica.length) ok('toda pronúncia marca a sílaba forte em maiúsculas');
   else bad('pronúncia sem sílaba forte marcada', semTonica.map(x => x[0]).join(', '));
   const ingCaps = entries.filter(([, v]) => /ING$/.test(v));
   if (!ingCaps.length) ok('nenhum -ing átono em maiúsculas');
   else bad('-ing em maiúsculas', ingCaps.map(x => x[0]).join(', '));
-  const longaAcentuada = entries.filter(([, v]) => /ÍI|ÚU/.test(v) && !/^IÚU/.test(v));
-  if (!longaAcentuada.length) ok('vogal longa como II/UU (Í/Ú só para vogal curta)');
+  const longaAcentuada = entries.filter(([, v]) => /ÛU|ÊÊ/.test(v));
+  if (!longaAcentuada.length) ok('vogal longa como ÍI/ÚU (Ê/Û só para vogal curta)');
   else bad('vogal longa com acento', longaAcentuada.map(x => x[0] + '=' + x[1]).join(', '));
   const poliCaps = entries.filter(([, v]) => v.includes('-') && v === v.toUpperCase());
   if (!poliCaps.length) ok('nenhuma palavra polissílaba toda em maiúsculas');
@@ -303,7 +303,7 @@ section('Auditoria de pronúncia');
   else bad('aviso de i final vazou para', vazou.join(', '));
   // escada de formatos alcançável: simulação com a lógica real do quiz
   const quizSrc = fs.readFileSync(path.join(ROOT, 'assets/js/quiz.js'), 'utf8');
-  if (/pool\.length<6/.test(quizSrc) && /startSkill/.test(quizSrc))
+  if (/quotas/.test(quizSrc) && /startSkill/.test(quizSrc) && /skillCap/.test(quizSrc))
     ok('quiz da lição completa 6 perguntas e degrau inicial por nível');
   else bad('escada de formatos pode ficar inalcançável');
 }
@@ -390,8 +390,8 @@ section('Revisão espaçada, produção e reportar erro');
   if (/verb-lab-v41-srs|set\(P,'srs'/.test(storeSrc) && !/set\('verb-lab-v3[56]-','srs'/.test(storeSrc))
     ok('SRS persiste só na chave v41 nova (rollback sem perda de progresso)');
   else bad('SRS persistência');
-  if (/VERSION = 'v13'/.test(sw) && /study\.js\?v=13/.test(sw) && /\?v=13/.test(html) && !/\?v=12/.test(html + sw))
-    ok('assets em ?v=13 e study.js no cache do service worker');
+  if (/VERSION = 'v24'/.test(sw) && /study\.js\?v=24/.test(sw) && /\?v=24/.test(html) && !/\?v=12/.test(html + sw))
+    ok('assets em ?v=24 e study.js no cache do service worker');
   else bad('versão de assets/cache');
   // toda lição tem frases produzíveis suficientes reaproveitando conteúdo
   const producivel = (full, pt) => {
@@ -446,9 +446,9 @@ section('Ouvir no montar, arrastar, reportar ao professor, estudar antes');
   const lessonBlock = viewsSrc.slice(viewsSrc.indexOf('export async function lessonPage'), viewsSrc.indexOf('export function verbsPage'));
   if (/Estudar a primeira lição/.test(homeBlock) && /Estudar a lição/.test(homeBlock) &&
       homeBlock.slice(homeBlock.indexOf('Estudar a primeira lição')).indexOf('btn-primary') < homeBlock.slice(homeBlock.indexOf('Estudar a primeira lição')).indexOf('>Praticar</button>') &&
-      /data-action="study-lesson">\$\{icon\('play'\)\} Estudar a lição/.test(lessonBlock) &&
-      /id="lessonStudy"/.test(lessonBlock) && /<h2>Praticar<\/h2>/.test(lessonBlock) &&
-      lessonBlock.indexOf('id="lessonStudy"') < lessonBlock.indexOf('<h2>Praticar</h2>') &&
+      /data-action="study-lesson" data-id="\$\{l\.id\}">\$\{icon\('play'\)\} Estudar a lição/.test(lessonBlock) &&
+      /id="lessonStudy"/.test(lessonBlock) && /<h2>Produzir frases<\/h2>/.test(lessonBlock) &&
+      lessonBlock.indexOf('id="lessonStudy"') < lessonBlock.indexOf('<h2>Produzir frases</h2>') &&
       /study-lesson/.test(appSrc))
     ok('lição nova: Estudar a lição é o caminho principal, Praticar depois do estudo');
   else bad('fluxo estudar antes de praticar');
@@ -613,7 +613,7 @@ section('Regressões P0 nomeadas');
   const files=['index.html','sw.js',...fs.readdirSync(path.join(ROOT,'assets/js')).map(f=>'assets/js/'+f)];
   const versions=new Set();
   files.forEach(f=>{const s=fs.readFileSync(path.join(ROOT,f),'utf8');[...s.matchAll(/\?v=(\d+)/g)].forEach(m=>versions.add(m[1]));});
-  if(versions.size===1&&versions.has('13'))ok('consistência ?v=13 em index, SW e todos os imports JS');
+  if(versions.size===1&&versions.has('24'))ok('consistência ?v=24 em index, SW e todos os imports JS');
   else bad('consistência ?v=',[...versions].join(','));
 }
 

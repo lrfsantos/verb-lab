@@ -22,13 +22,13 @@
  *   lições e ícones entram um a um; um 404 isolado não derruba o offline
  *   inteiro (o fetch em runtime completa o que faltar na próxima visita).
  *
- * Bump de versão (coordenador): trocar ?v=13 -> ?v=13 nos assets abaixo E o
- * sufixo v13 do nome do cache (VERSION). Mudança em data/*.json também pede
+ * Bump de versão (coordenador): trocar ?v=24 -> próxima nos assets abaixo E o
+ * sufixo v24 do nome do cache (VERSION). Mudança em data/*.json também pede
  * bump, para o precache novo substituir o antigo de forma coerente.
  */
 'use strict';
 
-var VERSION = 'v13';
+var VERSION = 'v24';
 
 /* Caminho do escopo: /vlabtest/ no teste, /verb-lab/ no live, / em localhost
    na raiz. É o que separa este cache do cache do vizinho na mesma origem. */
@@ -49,18 +49,19 @@ var CACHE = CACHE_PREFIX + 'v41-' + VERSION;
 var CORE = [
   './',
   './index.html',
-  './assets/css/tokens.css?v=13',
-  './assets/css/base.css?v=13',
-  './assets/css/components.css?v=13',
-  './assets/css/views.css?v=13',
-  './assets/js/app.js?v=13',
-  './assets/js/views.js?v=13',
-  './assets/js/quiz.js?v=13',
-  './assets/js/data.js?v=13',
-  './assets/js/store.js?v=13',
-  './assets/js/speech.js?v=13',
-  './assets/js/utils.js?v=13',
-  './assets/js/study.js?v=13'
+  './assets/css/tokens.css?v=24',
+  './assets/css/base.css?v=24',
+  './assets/css/components.css?v=24',
+  './assets/css/views.css?v=24',
+  './assets/js/app.js?v=24',
+  './assets/js/views.js?v=24',
+  './assets/js/quiz.js?v=24',
+  './assets/js/data.js?v=24',
+  './assets/js/store.js?v=24',
+  './assets/js/speech.js?v=24',
+  './assets/js/utils.js?v=24',
+  './assets/js/study.js?v=24',
+  './assets/js/boot.js?v=24'
 ];
 
 /* Dados e ícones: precache um a um, tolerando falha isolada.
@@ -120,7 +121,13 @@ function freshRequest(url) {
 }
 
 function precacheOne(cache, url) {
-  return cache.add(freshRequest(url));
+  return fetch(freshRequest(url)).then(function (response) {
+    if (!response || response.status !== 200) throw new Error('precache ' + url);
+    return response.clone().text().then(function (txt) {
+      if (!txt || !txt.trim()) throw new Error('precache vazio ' + url);
+      return cache.put(url, response);
+    });
+  });
 }
 
 self.addEventListener('install', function (e) {
@@ -172,9 +179,10 @@ function isCacheable(response) {
 function putInCache(request, response) {
   if (!isCacheable(response)) return Promise.resolve();
   var copy = response.clone();
-  return ownCache()
-    .then(function (cache) { return cache.put(request, copy); })
-    .catch(function () { /* cota cheia etc.: servir a resposta importa mais */ });
+  return copy.clone().text().then(function (txt) {
+    if (!txt || !txt.trim()) return;
+    return ownCache().then(function (cache) { return cache.put(request, copy); });
+  }).catch(function () { /* cota cheia etc.: servir a resposta importa mais */ });
 }
 
 function offlineJson() {

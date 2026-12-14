@@ -1,7 +1,7 @@
 /* Regressão da integração final (quiz/app/views/utils/data).
    Uso: node tests/regression-integration.js
    Cada teste é nomeado pelo P0 da bateria rigorosa que ele protege.
-   Importa com ?v=13, igual ao navegador, para compartilhar a instância de D. */
+   Importa com ?v=24, igual ao navegador, para compartilhar a instância de D. */
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -21,7 +21,7 @@ function eq(actual,expected,label=''){
   throw new Error(label+' esperado '+JSON.stringify(expected)+', veio '+JSON.stringify(actual));
 }
 
-const {D}=await import('../assets/js/data.js?v=13');
+const {D}=await import('../assets/js/data.js?v=24');
 D.verbs=json('data/verbs.json');D.prep=json('data/prep.json');
 D.alt=json('data/alt-forms.json');D.brTips=json('data/br-tips.json');
 D.pron=json('data/pronunciation.json');D.micro=json('data/micro-keep.json');
@@ -32,7 +32,7 @@ const Q=await import('../assets/js/quiz.js');
 const V=await import('../assets/js/views.js');
 const quizSrc=read('assets/js/quiz.js'),appSrc=read('assets/js/app.js'),
  viewsSrc=read('assets/js/views.js'),utilsSrc=read('assets/js/utils.js'),
- dataSrc=read('assets/js/data.js');
+ dataSrc=read('assets/js/data.js'),speechSrc=read('assets/js/speech.js');
 
 await test('P0-1 verbQuestions: 115 verbos × presente/passado/particípio nunca punem a forma certa',()=>{
  eq(D.verbs.length,115,'verbos');
@@ -170,7 +170,7 @@ await test('P0-7 missedQuiz resolve exemplos e verbo+aba; prune com conjunto com
 await test('P0-10/P0-11 progresso: finishAttempt em todos os modos, recordStudy, meta e reset',()=>{
  ok(quizSrc.includes('finishAttempt({formId,mode,score,total:quiz.length})'),'finishAttempt não cobre os modos');
  ok(!quizSrc.includes('S.lessonsDone[formId]=true'),'conclusão manual sem critério continua');
- ok(appSrc.includes('recordStudy(a)'),'estudar não registra');
+ ok(appSrc.includes('recordStudy(el.dataset.id)'),'estudar não registra');
  ok(appSrc.includes('setDailyGoal(')&&appSrc.includes('data-action="goal"'),'meta não ajustável na UI');
  ok(appSrc.includes('resetProgress()')&&!appSrc.includes('localStorage.clear'),'reset ainda apaga a origem');
  ok(quizSrc.includes('sessionId')&&quizSrc.includes('awardXp({itemId:q.id'),'XP sem sessão/item');
@@ -219,12 +219,12 @@ await test('P0-3/P0-16..20 views: também-correto, pronForForm, legenda, estudad
  const alsoBlock=viewsSrc.slice(viewsSrc.indexOf("e.kind==='also-correct'"),viewsSrc.indexOf("acc('Não confunda'"));
  ok(!alsoBlock.split(':`<p><strong>')[0].includes('wrong-line'),'also-correct com classe de erro');
  ok(viewsSrc.includes('pronForForm(v.base,form)'),'ficha sem pronúncia por forma');
- ok(viewsSrc.includes('pronLegend()')&&viewsSrc.includes('Como ler a pronúncia'),'legenda ausente');
+ ok(speechSrc.includes('pronLegend()')&&speechSrc.includes('Como ler a pronúncia')&&viewsSrc.includes('pronLegendHtml()')&&quizSrc.includes('pronLegendHtml()'),'legenda ausente');
  ok(viewsSrc.includes('Estudada — pratique para concluir'),'estudada/concluída confundidas');
  ok(viewsSrc.includes('em 5 passos'),'Ajuda ainda diz 4 passos');
  const read=D.verbs.find(v=>v.base==='read');
  const sheet=V.verbSheet(read);
- ok(sheet.includes('RÉD')&&sheet.includes('RIID'),'ficha do read sem RIID/RÉD: '+sheet.slice(0,200));
+ ok(sheet.includes('RÉD')&&sheet.includes('RÍID'),'ficha do read sem RÍID/RÉD: '+sheet.slice(0,200));
  ok(sheet.includes('Como ler a pronúncia'),'ficha sem legenda');
 });
 
